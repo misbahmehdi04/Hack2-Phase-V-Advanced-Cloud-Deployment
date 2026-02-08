@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Reminder Event",
+  "description": "Schema for reminder events",
+  "required": ["event_type", "task_id", "user_id", "timestamp", "reminder_time"],
+  "properties": {
+    "event_type": {
+      "type": "string",
+      "enum": ["reminder_due"]
+    },
+    "task_id": {
+      "type": "string",
+      "description": "Unique identifier for the task"
+    },
+    "user_id": {
+      "type": "string",
+      "description": "Identifier for the user who owns the task"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 timestamp of when the event was generated"
+    },
+    "reminder_time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Time when the reminder should be sent"
+    },
+    "data": {
+      "type": "object",
+      "description": "Reminder-specific data",
+      "required": ["task_title", "due_date"],
+      "properties": {
+        "task_title": {
+          "type": "string",
+          "description": "Title of the task"
+        },
+        "due_date": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Original due date for the task"
+        },
+        "notification_method": {
+          "type": "string",
+          "enum": ["email", "push", "sms"],
+          "description": "Method to send the reminder"
+        },
+        "reminder_offset": {
+          "type": "string",
+          "description": "Time offset before due date (e.g., PT24H for 24 hours)"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,161 @@
+{{- if .Values.kafka.enabled }}
+{{- if .Values.kafka.zookeeper.enabled }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "todo-app.kafka.fullname" . }}-zookeeper
+  labels:
+    {{- include "todo-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kafka-zookeeper
+spec:
+  selector:
+    matchLabels:
+      {{- include "todo-app.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: kafka-zookeeper
+  serviceName: {{ include "todo-app.kafka.fullname" . }}-zookeeper-headless
+  replicas: {{ .Values.kafka.zookeeper.replicaCount }}
+  template:
+    metadata:
+      labels:
+        {{- include "todo-app.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: kafka-zookeeper
+    spec:
+      containers:
+        - name: zookeeper
+          image: "{{ .Values.kafka.image.repository }}:{{ .Values.kafka.image.tag }}"
+          ports:
+            - containerPort: 2181
+              name: client
+            - containerPort: 2888
+              name: server
+            - containerPort: 3888
+              name: leader-election
+          env:
+            - name: ZOOKEEPER_CLIENT_PORT
+              value: "2181"
+            - name: ZOOKEEPER_TICK_TIME
+              value: "2000"
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - "echo ruok | nc localhost 2181"
+            initialDelaySeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: datadir
+              mountPath: /bitnami/zookeeper
+      volumes:
+        - name: datadir
+          persistentVolumeClaim:
+            claimName: zookeeper-datadir
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "todo-app.kafka.fullname" . }}-zookeeper
+  labels:
+    {{- include "todo-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kafka-zookeeper
+spec:
+  ports:
+    - name: client
+      port: 2181
+      targetPort: client
+    - name: server
+      port: 2888
+      targetPort: server
+    - name: leader-election
+      port: 3888
+      targetPort: leader-election
+  clusterIP: None
+  selector:
+    {{- include "todo-app.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: kafka-zookeeper
+{{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "todo-app.kafka.fullname" . }}
+  labels:
+    {{- include "todo-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kafka
+spec:
+  selector:
+    matchLabels:
+      {{- include "todo-app.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: kafka
+  serviceName: {{ include "todo-app.kafka.fullname" . }}-headless
+  replicas: {{ .Values.kafka.replicaCount }}
+  template:
+    metadata:
+      labels:
+        {{- include "todo-app.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: kafka
+    spec:
+      containers:
+        - name: kafka
+          image: "{{ .Values.kafka.image.repository }}:{{ .Values.kafka.image.tag }}"
+          ports:
+            - containerPort: 9092
+              name: plain
+            - containerPort: 9093
+              name: ssl
+          env:
+            - name: KAFKA_CFG_BROKER_ID
+              value: "1"
+            {{- if .Values.kafka.auth.enabled }}
+            - name: KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP
+              value: "INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT"
+            - name: KAFKA_CFG_INTER_BROKER_LISTENER_NAME
+              value: "INTERNAL"
+            {{- else }}
+            - name: KAFKA_CFG_LISTENERS
+              value: "INTERNAL://:9092,EXTERNAL://:9093"
+            - name: KAFKA_CFG_ADVERTISED_LISTENERS
+              value: "INTERNAL://{{ include "todo-app.kafka.fullname" . }}:9092,EXTERNAL://{{ include "todo-app.kafka.fullname" . }}:9093"
+            {{- end }}
+            - name: KAFKA_CFG_ZOOKEEPER_CONNECT
+              value: "{{ include "todo-app.kafka.fullname" . }}-zookeeper:2181"
+            - name: ALLOW_PLAINTEXT_LISTENER
+              value: "yes"
+          livenessProbe:
+            tcpSocket:
+              port: 9092
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            tcpSocket:
+              port: 9092
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          volumeMounts:
+            - name: datadir
+              mountPath: /bitnami/kafka
+      volumes:
+        - name: datadir
+          persistentVolumeClaim:
+            claimName: kafka-datadir
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "todo-app.kafka.fullname" . }}
+  labels:
+    {{- include "todo-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kafka
+spec:
+  ports:
+    - name: plain
+      port: 9092
+      targetPort: 9092
+    - name: ssl
+      port: 9093
+      targetPort: 9093
+  clusterIP: None
+  selector:
+    {{- include "todo-app.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: kafka
+{{- end }}

@@ -1,0 +1,93 @@
+{{- if .Values.recurringTaskService.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "todo-app.recurring-task-service.fullname" . }}
+  labels:
+    {{- include "todo-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: recurring-task-service
+spec:
+  type: {{ .Values.recurringTaskService.service.type }}
+  ports:
+    - port: {{ .Values.recurringTaskService.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "todo-app.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: recurring-task-service
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "todo-app.recurring-task-service.fullname" . }}
+  labels:
+    {{- include "todo-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: recurring-task-service
+spec:
+  replicas: {{ .Values.recurringTaskService.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "todo-app.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: recurring-task-service
+  template:
+    metadata:
+      annotations:
+        {{- if .Values.dapr.enabled }}
+        dapr.io/enabled: "true"
+        dapr.io/app-id: "recurring-task-service"
+        dapr.io/app-port: "{{ .Values.recurringTaskService.service.port }}"
+        dapr.io/app-protocol: "{{ .Values.dapr.appProtocol }}"
+        dapr.io/log-level: "{{ .Values.dapr.logLevel }}"
+        dapr.io/app-log-level: "{{ .Values.dapr.appLogLevel }}"
+        {{- if .Values.dapr.globalConfig }}
+        dapr.io/config: "{{ .Values.dapr.globalConfig }}"
+        {{- end }}
+        {{- end }}
+      labels:
+        {{- include "todo-app.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: recurring-task-service
+    spec:
+      containers:
+        - name: recurring-task-service
+          image: "{{ .Values.recurringTaskService.image.repository }}:{{ .Values.recurringTaskService.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.recurringTaskService.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.recurringTaskService.service.port }}
+              protocol: TCP
+          env:
+            - name: DATABASE_URL
+              value: {{ .Values.env.DATABASE_URL | quote }}
+            - name: REDIS_URL
+              value: {{ .Values.env.REDIS_URL | quote }}
+            - name: KAFKA_BROKERS
+              value: {{ .Values.env.KAFKA_BROKERS | quote }}
+            - name: NODE_ENV
+              value: {{ .Values.env.NODE_ENV | quote }}
+          envFrom:
+            - secretRef:
+                name: {{ include "todo-app.fullname" . }}-secrets
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+          resources:
+            {{- toYaml .Values.recurringTaskService.resources | nindent 12 }}
+      {{- with .Values.recurringTaskService.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.recurringTaskService.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.recurringTaskService.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

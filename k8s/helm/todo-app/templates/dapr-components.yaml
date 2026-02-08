@@ -1,0 +1,77 @@
+{{- if .Values.dapr.enabled }}
+{{- if .Values.dapr.components.pubsub.enabled }}
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: {{ .Values.dapr.components.pubsub.name | default "pubsub" }}
+spec:
+  type: pubsub.kafka
+  version: v1
+  metadata:
+    {{- range $key, $value := .Values.dapr.components.pubsub.metadata }}
+    - name: {{ $key }}
+      value: {{ $value | quote }}
+    {{- end }}
+{{- end }}
+---
+{{- if .Values.dapr.components.state.enabled }}
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: {{ .Values.dapr.components.state.name | default "statestore" }}
+spec:
+  type: state.redis
+  version: v1
+  metadata:
+    {{- range $key, $value := .Values.dapr.components.state.metadata }}
+    - name: {{ $key }}
+      value: {{ $value | quote }}
+    {{- end }}
+{{- end }}
+---
+{{- if .Values.dapr.components.secretStore.enabled }}
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: {{ .Values.dapr.components.secretStore.name | default "secretstore" }}
+spec:
+  type: secretstores.kubernetes
+  version: v1
+  metadata: []
+{{- end }}
+---
+{{- if .Values.dapr.components.bindings.enabled }}
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: {{ .Values.dapr.components.bindings.name | default "bindings" }}
+spec:
+  type: bindings.kafka
+  version: v1
+  metadata:
+    {{- range $key, $value := .Values.dapr.components.bindings.metadata }}
+    - name: {{ $key }}
+      value: {{ $value | quote }}
+    {{- end }}
+{{- end }}
+---
+{{- if .Values.dapr.configuration.enabled }}
+apiVersion: dapr.io/v1alpha1
+kind: Configuration
+metadata:
+  name: {{ .Values.dapr.configuration.name | default "dapr-config" }}
+spec:
+  {{- if .Values.dapr.configuration.httpPipeline }}
+  httpPipeline:
+    {{- toYaml .Values.dapr.configuration.httpPipeline | nindent 4 }}
+  {{- end }}
+  {{- if .Values.dapr.configuration.accessControl }}
+  accessControl:
+    {{- toYaml .Values.dapr.configuration.accessControl | nindent 4 }}
+  {{- end }}
+  {{- if .Values.dapr.configuration.features }}
+  features:
+    {{- toYaml .Values.dapr.configuration.features | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}

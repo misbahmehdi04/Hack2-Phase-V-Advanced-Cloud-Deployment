@@ -1,0 +1,207 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+.pytest_cache/
+.coverage
+htmlcov/
+.cov/
+.venv/
+venv/
+env/
+ENV/
+
+# Environment variables and secrets
+.env
+*.env
+.env.local
+.env.dev
+.env.production
+.env.test
+.env.backup
+.env.save
+.env.local.save
+.env.staging
+.env.*.local
+.ENV
+env.bak
+venv.bak
+.python-version
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+Icon?
+.nfs*
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+coverage/
+.coverage.*
+.pytest_cache/
+.hypothesis/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# FastAPI/SQLModel specific
+alembic/
+alembic.ini
+migrations/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Next.js
+.next/
+out/
+.next/cache/
+.next/server/
+.next/static/
+.next/standalone/
+.next/trace
+
+# Dependencies
+.yarn/
+.pnp.*
+.pnp.js
+
+# Build artifacts
+dist/
+build/
+junit.xml
+*.gcda
+*.gcno
+
+# Testing
+coverage/
+
+# Database files
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.fdb
+*.ib
+*.db3
+*.db-shm
+*.db-wal
+*.db-journal
+*.fdb-shm
+*.fdb-wal
+*.ibd
+*.myd
+*.myi
+*.frm
+*.trn
+
+# Vercel
+.vercel
+
+# Docker
+.dockerignore
+*Dockerfile*
+docker-compose*.yaml
+docker-compose*.yml
+*.dockerignore
+.dockerenv
+.dockercfg
+
+# Kubernetes / Kubectl
+.kube/
+.kubectl/
+*.kubeconfig
+.kubectx.json
+.kubectx-history
+*.k8s.yaml
+*.k8s.yml
+*.kubernetes.yaml
+*.kubernetes.yml
+
+# Minikube
+.minikube/
+minikube/
+*.minikube/
+minikube-*
+
+# Helm
+.helm/
+helm/chartmuseum/
+helm/local-server/
+*.lock.json
+*.tgz
+.helmignore
+
+# Secrets and sensitive files
+secrets/
+*.key
+*.pem
+*.crt
+*.cert
+*.secret
+*.private
+*.p12
+*.pfx
+*.ppk
+*.pub
+id_rsa
+id_rsa.pub
+config/secrets.yml
+config/secrets.yaml
+config/secrets.json
+config/keys.json
+credentials.json
+
+# Logs
+*.log
+*.out
+*.pid
+*.seed
+*.dump
+*.sql
+logs/
+
+# Backup and temporary files
+*.backup
+*.bak
+*.old
+*.orig
+*.rej
+*.tmp
+*.temp
+*.cache

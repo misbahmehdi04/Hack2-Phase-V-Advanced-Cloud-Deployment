@@ -1,0 +1,32 @@
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: pubsub
+spec:
+  type: pubsub.kafka
+  version: v1
+  metadata:
+  - name: brokers
+    value: "kafka:9092"
+  - name: consumerGroup
+    value: "dapr-kafka-consumer-group"
+  - name: clientID
+    value: "dapr-kafka-client"
+  - name: authRequired
+    value: "false"
+  - name: maxMessageBytes
+    value: "1048576"
+  - name: consumerFetchMin
+    value: "1"
+  - name: consumerFetchDefault
+    value: "1048576"
+  - name: consumerFetchMax
+    value: "1048576"
+  - name: ackTimeout
+    value: "30s"
+  - name: dialTimeout
+    value: "5s"
+  - name: readTimeout
+    value: "30s"
+  - name: writeTimeout
+    value: "30s"

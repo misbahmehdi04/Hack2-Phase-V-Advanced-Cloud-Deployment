@@ -1,0 +1,16 @@
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: serviceinvocation
+spec:
+  type: service.invocation
+  version: v1
+  metadata:
+  - name: protocol
+    value: "grpc"
+  - name: maxRequestBodySize
+    value: "4"
+  - name: readBufferSize
+    value: "4"
+  - name: enableAPILogging
+    value: "false"

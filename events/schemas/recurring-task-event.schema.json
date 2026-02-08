@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Recurring Task Event",
+  "description": "Schema for recurring task events",
+  "required": ["event_type", "task_id", "parent_task_id", "user_id", "timestamp"],
+  "properties": {
+    "event_type": {
+      "type": "string",
+      "enum": ["recurring_task_generated"]
+    },
+    "task_id": {
+      "type": "string",
+      "description": "Unique identifier for the generated task instance"
+    },
+    "parent_task_id": {
+      "type": "string",
+      "description": "Identifier for the original recurring task template"
+    },
+    "user_id": {
+      "type": "string",
+      "description": "Identifier for the user who owns the task"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 timestamp of when the instance was generated"
+    },
+    "data": {
+      "type": "object",
+      "description": "Recurring task instance data",
+      "required": ["title", "recurrence_rule"],
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Title of the generated task instance"
+        },
+        "description": {
+          "type": "string",
+          "description": "Description of the generated task instance"
+        },
+        "due_date": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Due date for the generated task instance"
+        },
+        "recurrence_rule": {
+          "type": "string",
+          "description": "RRULE that generated this instance"
+        },
+        "original_due_date": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Original due date from the template"
+        },
+        "instance_number": {
+          "type": "integer",
+          "description": "Instance number in the recurring series"
+        }
+      }
+    }
+  }
+}

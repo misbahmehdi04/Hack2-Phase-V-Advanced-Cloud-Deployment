@@ -1,0 +1,594 @@
+name: Deploy to Cloud Environment
+
+on:
+  push:
+    branches: [ main, production ]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target cloud environment'
+        required: true
+        default: 'oracle-oke'
+        type: choice
+        options:
+          - oracle-oke
+          - azure-aks
+          - google-gke
+      force_deploy:
+        description: 'Force deployment even if tests fail'
+        required: false
+        default: false
+        type: boolean
+      rollback_version:
+        description: 'Rollback to specific version (leave empty for new deployment)'
+        required: false
+        type: string
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+  DAPR_VERSION: "1.11.0"
+  HELM_VERSION: "3.13.0"
+  CLOUD_PROVIDER: ${{ inputs.environment || 'oracle-oke' }}
+
+jobs:
+  deploy-to-cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Set up QEMU
+      uses: docker/setup-qemu-action@v3
+
+    - name: Login to GitHub Container Registry
+      uses: docker/login-action@v3
+      with:
+        registry: ${{ env.REGISTRY }}
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Configure cloud provider
+      run: |
+        if [ "${{ env.CLOUD_PROVIDER }}" = "oracle-oke" ]; then
+          echo "CONFIGURING ORACLE OKE..."
+          # Install OCI CLI
+          curl -L https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install/install.sh -o install.sh
+          chmod +x install.sh
+          ./install.sh --accept-all-defaults
+
+          # Configure OCI CLI with provided credentials
+          mkdir -p ~/.oci
+          echo "[DEFAULT]" > ~/.oci/config
+          echo "user=${{ secrets.OCI_USER_OCID }}" >> ~/.oci/config
+          echo "tenancy=${{ secrets.OCI_TENANCY_OCID }}" >> ~/.oci/config
+          echo "region=${{ secrets.OCI_REGION }}" >> ~/.oci/config
+          echo "key_file=~/.oci/oci_api_key.pem" >> ~/.oci/config
+
+          # Save private key
+          echo "${{ secrets.OCI_PRIVATE_KEY }}" > ~/.oci/oci_api_key.pem
+          chmod 600 ~/.oci/oci_api_key.pem
+
+          # Install kubectl
+          curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+          sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+
+          # Install Helm
+          curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+
+        elif [ "${{ env.CLOUD_PROVIDER }}" = "azure-aks" ]; then
+          echo "CONFIGURING AZURE AKS..."
+          # Install Azure CLI
+          curl -sL https://aka.ms/InstallAzureCLIDeb | sudo bash
+
+          # Login to Azure
+          az login --service-principal -u ${{ secrets.AZURE_CLIENT_ID }} -p ${{ secrets.AZURE_CLIENT_SECRET }} --tenant ${{ secrets.AZURE_TENANT_ID }}
+
+          # Install kubectl
+          az aks install-cli
+
+          # Install Helm
+          curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+
+        elif [ "${{ env.CLOUD_PROVIDER }}" = "google-gke" ]; then
+          echo "CONFIGURING GOOGLE GKE..."
+          # Install Google Cloud CLI
+          curl https://sdk.cloud.google.com | bash
+          source ~/google-cloud-sdk/path.bash.inc
+
+          # Authenticate with Google Cloud
+          echo "${{ secrets.GCP_SERVICE_ACCOUNT_KEY }}" | gcloud auth activate-service-account --key-file=-
+
+          # Install kubectl
+          gcloud components install kubectl
+
+          # Install Helm
+          curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+        fi
+
+    - name: Build and push backend image
+      run: |
+        # Extract branch name for image tagging
+        BRANCH=$(echo ${GITHUB_REF#refs/heads/} | sed 's/\//_/g')
+        TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/todo-backend:${{ github.sha }}"
+
+        # Build and push the backend image
+        docker build -t $TAG -f backend/Dockerfile .
+        docker push $TAG
+
+        # Tag with branch name as well
+        BRANCH_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/todo-backend:${BRANCH}"
+        docker tag $TAG $BRANCH_TAG
+        docker push $BRANCH_TAG
+
+        # Set image tag as output for later steps
+        echo "BACKEND_IMAGE=$TAG" >> $GITHUB_ENV
+
+    - name: Build and push frontend image
+      run: |
+        # Extract branch name for image tagging
+        BRANCH=$(echo ${GITHUB_REF#refs/heads/} | sed 's/\//_/g')
+        TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/todo-frontend:${{ github.sha }}"
+
+        # Build and push the frontend image
+        docker build -t $TAG -f frontend/Dockerfile .
+        docker push $TAG
+
+        # Tag with branch name as well
+        BRANCH_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/todo-frontend:${BRANCH}"
+        docker tag $TAG $BRANCH_TAG
+        docker push $BRANCH_TAG
+
+        # Set image tag as output for later steps
+        echo "FRONTEND_IMAGE=$TAG" >> $GITHUB_ENV
+
+    - name: Connect to cloud Kubernetes cluster
+      run: |
+        if [ "${{ env.CLOUD_PROVIDER }}" = "oracle-oke" ]; then
+          # Get cluster credentials for Oracle OKE
+          export KUBECONFIG=$(mktemp)
+          oci ce cluster create-kubeconfig --cluster-id ${{ secrets.OCI_CLUSTER_ID }} --file $KUBECONFIG --region ${{ secrets.OCI_REGION }}
+          kubectl config use-context $(kubectl config get-contexts -o name | head -n 1)
+
+        elif [ "${{ env.CLOUD_PROVIDER }}" = "azure-aks" ]; then
+          # Get cluster credentials for Azure AKS
+          az aks get-credentials --resource-group ${{ secrets.AZURE_RESOURCE_GROUP }} --name ${{ secrets.AZURE_CLUSTER_NAME }}
+
+        elif [ "${{ env.CLOUD_PROVIDER }}" = "google-gke" ]; then
+          # Get cluster credentials for Google GKE
+          gcloud container clusters get-credentials ${{ secrets.GKE_CLUSTER_NAME }} --zone ${{ secrets.GKE_ZONE }} --project ${{ secrets.GCP_PROJECT_ID }}
+        fi
+
+        # Verify connection
+        kubectl cluster-info
+        kubectl get nodes
+
+    - name: Install Dapr on cloud cluster
+      run: |
+        # Install Dapr CLI
+        wget -q https://raw.githubusercontent.com/dapr/cli/master/install/install.sh -O - | /bin/bash
+
+        # Verify Dapr CLI installation
+        dapr version
+
+        # Install Dapr on Kubernetes cluster
+        dapr init -k --runtime-version ${{ env.DAPR_VERSION }}
+
+        # Wait for Dapr to be ready
+        kubectl wait --for=condition=ready pod -l app=dapr-operator --timeout=300s -n dapr-system
+
+    - name: Create/update cloud-specific values file
+      run: |
+        cat << EOF > cloud-values.yaml
+        global:
+          imageRegistry: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+
+        backend:
+          image:
+            repository: todo-backend
+            tag: ${{ github.sha }}
+            pullPolicy: Always
+          replicaCount: 2
+          service:
+            type: ClusterIP
+            port: 8000
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "250m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          autoscaling:
+            enabled: true
+            minReplicas: 2
+            maxReplicas: 10
+            targetCPUUtilizationPercentage: 70
+            targetMemoryUtilizationPercentage: 70
+
+        frontend:
+          image:
+            repository: todo-frontend
+            tag: ${{ github.sha }}
+            pullPolicy: Always
+          replicaCount: 2
+          service:
+            type: LoadBalancer
+            port: 80
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+          ingress:
+            enabled: true
+            className: "nginx"
+            annotations:
+              kubernetes.io/ingress.class: nginx
+              cert-manager.io/cluster-issuer: letsencrypt-prod
+            hosts:
+              - host: ${{ secrets.APP_HOSTNAME }}
+                paths:
+                  - path: /
+                    pathType: Prefix
+            tls:
+              - secretName: todo-app-tls
+                hosts:
+                  - ${{ secrets.APP_HOSTNAME }}
+          autoscaling:
+            enabled: true
+            minReplicas: 2
+            maxReplicas: 5
+            targetCPUUtilizationPercentage: 80
+            targetMemoryUtilizationPercentage: 80
+
+        dapr:
+          enabled: true
+          globalConfig: dapr-config
+          appProtocol: http
+          logLevel: info
+          appLogLevel: info
+          enableApiLogging: false
+
+        kafka:
+          enabled: true
+          auth:
+            enabled: false
+          replicaCount: 3
+          resources:
+            requests:
+              memory: "1Gi"
+              cpu: "500m"
+            limits:
+              memory: "2Gi"
+              cpu: "1000m"
+          zookeeper:
+            enabled: true
+            replicaCount: 3
+            resources:
+              requests:
+                memory: "512Mi"
+                cpu: "250m"
+              limits:
+                memory: "1Gi"
+                cpu: "500m"
+          persistence:
+            enabled: true
+            size: 10Gi
+
+        postgresql:
+          enabled: true
+          auth:
+            postgresPassword: "${{ secrets.POSTGRES_PASSWORD }}"
+            database: "todo_app_prod"
+          architecture: replication
+          primary:
+            persistence:
+              enabled: true
+              size: 50Gi
+            resources:
+              requests:
+                memory: "512Mi"
+                cpu: "500m"
+              limits:
+                memory: "1Gi"
+                cpu: "1000m"
+          readReplicas:
+            replicaCount: 1
+            resources:
+              requests:
+                memory: "256Mi"
+                cpu: "250m"
+              limits:
+                memory: "512Mi"
+                cpu: "500m"
+
+        redis:
+          enabled: true
+          architecture: replication
+          auth:
+            enabled: true
+            password: "${{ secrets.REDIS_PASSWORD }}"
+          master:
+            persistence:
+              enabled: true
+              size: 20Gi
+            resources:
+              requests:
+                memory: "256Mi"
+                cpu: "250m"
+              limits:
+                memory: "512Mi"
+                cpu: "500m"
+          replica:
+            replicaCount: 1
+            resources:
+              requests:
+                memory: "128Mi"
+                cpu: "100m"
+              limits:
+                memory: "256Mi"
+                cpu: "200m"
+
+        notificationService:
+          enabled: true
+          replicaCount: 2
+          image:
+            repository: todo-notification-service
+            tag: ${{ github.sha }}
+            pullPolicy: Always
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+
+        recurringTaskService:
+          enabled: true
+          replicaCount: 2
+          image:
+            repository: todo-recurring-task-service
+            tag: ${{ github.sha }}
+            pullPolicy: Always
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+
+        eventProcessorService:
+          enabled: true
+          replicaCount: 2
+          image:
+            repository: todo-event-processor-service
+            tag: ${{ github.sha }}
+            pullPolicy: Always
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+
+        monitoring:
+          enabled: true
+          prometheus:
+            enabled: true
+            persistentVolume:
+              enabled: true
+              size: 20Gi
+          grafana:
+            enabled: true
+            adminPassword: "${{ secrets.GRAFANA_ADMIN_PASSWORD }}"
+            persistence:
+              enabled: true
+              size: 10Gi
+          loki:
+            enabled: true
+            persistence:
+              enabled: true
+              size: 30Gi
+
+        logging:
+          enabled: true
+          loki:
+            enabled: true
+            persistence:
+              enabled: true
+              size: 30Gi
+
+        secrets:
+          enabled: true
+          backend: kubernetes
+          provider: cloud
+
+        env:
+          NODE_ENV: production
+          DATABASE_URL: "${{ secrets.DATABASE_URL }}"
+          REDIS_URL: "${{ secrets.REDIS_URL }}"
+          KAFKA_BROKERS: "todo-app-kafka:9092"
+          NEXT_PUBLIC_API_URL: "https://${{ secrets.APP_HOSTNAME }}/api"
+          NEXTAUTH_SECRET: "${{ secrets.NEXTAUTH_SECRET }}"
+          NEXTAUTH_URL: "https://${{ secrets.APP_HOSTNAME }}"
+          NEXT_PUBLIC_APP_NAME: "Todo App"
+          NEXT_PUBLIC_APP_VERSION: "${{ github.sha }}"
+
+        persistence:
+          enabled: true
+          storageClass: ""
+          accessMode: ReadWriteOnce
+          size: 10Gi
+
+        certManager:
+          enabled: true
+
+        serviceMesh:
+          istio:
+            enabled: false
+
+        cloud:
+          provider: "${{ env.CLOUD_PROVIDER }}"
+          region: "${{ secrets.CLOUD_REGION }}"
+          zone: "${{ secrets.CLOUD_ZONE }}"
+        EOF
+
+    - name: Create namespace
+      run: |
+        kubectl create namespace todo-app --dry-run=client -o yaml | kubectl apply -f -
+        kubectl config set-context --current --namespace=todo-app
+
+    - name: Deploy using Helm
+      run: |
+        # Add repositories
+        helm repo add bitnami https://charts.bitnami.com/bitnami
+        helm repo update
+
+        # Deploy the application with cloud-specific values
+        helm upgrade --install todo-app ./k8s/helm/todo-app \
+          --values cloud-values.yaml \
+          --namespace todo-app \
+          --create-namespace \
+          --wait \
+          --timeout 15m
+
+    - name: Wait for deployments to be ready
+      run: |
+        # Wait for all deployments to be ready
+        kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=todo-app-backend --timeout=300s
+        kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=todo-app-frontend --timeout=300s
+        kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=todo-app-kafka --timeout=600s
+        kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=todo-app-postgresql --timeout=600s
+
+    - name: Verify Dapr sidecars are injected
+      run: |
+        # Check that Dapr sidecars are present in all pods
+        BACKEND_SIDECARS=$(kubectl get pods -l app.kubernetes.io/name=todo-app-backend -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{len .spec.containers}{"\t"}{len .spec.initContainers}{"\n"}{end}' | wc -l)
+        FRONTEND_SIDECARS=$(kubectl get pods -l app.kubernetes.io/name=todo-app-frontend -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{len .spec.containers}{"\t"}{len .spec.initContainers}{"\n"}{end}' | wc -l)
+
+        echo "Backend pods with Dapr sidecars: $BACKEND_SIDECARS"
+        echo "Frontend pods with Dapr sidecars: $FRONTEND_SIDECARS"
+
+        # Each pod should have at least 2 containers (app + dapr)
+        kubectl get pods -l app.kubernetes.io/name=todo-app-backend -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .spec.containers}{.name}{"\n"}{end}'
+        kubectl get pods -l app.kubernetes.io/name=todo-app-frontend -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .spec.containers}{.name}{"\n"}{end}'
+
+    - name: Run post-deployment validation tests
+      run: |
+        # Get the external IP/hostname for the frontend service
+        if [ "${{ env.CLOUD_PROVIDER }}" = "oracle-oke" ]; then
+          export APP_URL=$(kubectl get service todo-app-frontend -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+        elif [ "${{ env.CLOUD_PROVIDER }}" = "azure-aks" ]; then
+          export APP_URL=$(kubectl get service todo-app-frontend -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+        elif [ "${{ env.CLOUD_PROVIDER }}" = "google-gke" ]; then
+          export APP_URL=$(kubectl get service todo-app-frontend -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+        fi
+
+        echo "Application URL: https://${{ secrets.APP_HOSTNAME }}"
+
+        # Wait for the service to be available
+        timeout 300 bash -c 'until curl -f -k https://${{ secrets.APP_HOSTNAME }}/api/health; do sleep 10; done'
+
+        # Run basic API tests
+        curl -f -k https://${{ secrets.APP_HOSTNAME }}/api/health
+        curl -f -k https://${{ secrets.APP_HOSTNAME }}/api/ready
+
+        # Test Dapr endpoints
+        kubectl port-forward svc/dapr-api 3500:80 -n dapr-system &
+        PORT_FORWARD_PID=$!
+        sleep 5
+
+        # Test Dapr health
+        curl -f http://localhost:3500/v1.0/healthz
+
+        # Clean up port forward
+        kill $PORT_FORWARD_PID
+
+    - name: Run integration tests against cloud deployment
+      run: |
+        # Run integration tests against the deployed application
+        # In a real implementation, this would run actual integration tests
+        echo "Running integration tests against cloud deployment..."
+
+        # Example test: Check if the main endpoints are accessible
+        if curl -f -k https://${{ secrets.APP_HOSTNAME }}/api/health; then
+          echo "✓ Health check passed"
+        else
+          echo "✗ Health check failed"
+          exit 1
+        fi
+
+        # Additional tests would go here
+        # For example, creating a test task via the API, checking if it's stored properly, etc.
+
+    - name: Get deployment status
+      if: always()
+      run: |
+        echo "=== Deployment Status ==="
+        kubectl get pods -n todo-app
+        echo "=== Services ==="
+        kubectl get services -n todo-app
+        echo "=== Ingress ==="
+        kubectl get ingress -n todo-app
+        echo "=== Dapr Status ==="
+        kubectl get pods -n dapr-system
+        echo "=== Helm Status ==="
+        helm status todo-app -n todo-app
+
+    - name: Create deployment record
+      run: |
+        cat << EOF > deployment-record.json
+        {
+          "deployment_id": "${{ github.sha }}",
+          "timestamp": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")",
+          "environment": "${{ env.CLOUD_PROVIDER }}",
+          "branch": "${{ github.ref_name }}",
+          "commit": "${{ github.sha }}",
+          "backend_image": "${{ env.BACKEND_IMAGE }}",
+          "frontend_image": "${{ env.FRONTEND_IMAGE }}",
+          "dapr_version": "${{ env.DAPR_VERSION }}",
+          "helm_chart_version": "$(helm show chart ./k8s/helm/todo-app | grep version | cut -d' ' -f2)",
+          "status": "success"
+        }
+        EOF
+
+        # Store deployment record in a persistent location (in a real implementation, this might be a database or cloud storage)
+        echo "Deployment record created: $(cat deployment-record.json)"
+
+    - name: Set deployment output
+      if: success()
+      run: |
+        echo "DEPLOYMENT_SUCCESS=true" >> $GITHUB_ENV
+        echo "DEPLOYMENT_URL=https://${{ secrets.APP_HOSTNAME }}" >> $GITHUB_ENV
+        echo "DEPLOYMENT_ENVIRONMENT=${{ env.CLOUD_PROVIDER }}" >> $GITHUB_ENV
+
+  notify-success:
+    needs: deploy-to-cloud
+    runs-on: ubuntu-latest
+    if: ${{ needs.deploy-to-cloud.outputs.DEPLOYMENT_SUCCESS == 'true' }}
+    steps:
+      - name: Notify deployment success
+        run: |
+          echo "Deployment to ${{ env.CLOUD_PROVIDER }} completed successfully!"
+          echo "Application URL: ${{ env.DEPLOYMENT_URL }}"
+
+  notify-failure:
+    needs: deploy-to-cloud
+    runs-on: ubuntu-latest
+    if: ${{ failure() }}
+    steps:
+      - name: Notify deployment failure
+        run: |
+          echo "Deployment to ${{ env.CLOUD_PROVIDER }} failed!"
+          echo "Check the logs for details"

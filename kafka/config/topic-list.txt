@@ -1,0 +1,30 @@
+# Kafka Topics for Todo App Phase V
+# Created: 2026-02-03
+# Purpose: Event-driven architecture for task management
+
+# Core task events
+task-created
+task-updated
+task-completed
+task-deleted
+
+# Reminder events
+reminder-due
+reminder-sent
+reminder-failed
+
+# Recurring task events
+recurring-task-generated
+recurring-task-template-updated
+recurring-task-instance-created
+
+# Notification events
+notification-requested
+notification-sent
+notification-failed
+
+# System events
+task-search-requested
+task-filter-applied
+user-session-started
+user-session-ended

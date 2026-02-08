@@ -1,0 +1,90 @@
+Thank you for installing {{ .Chart.Name }}!
+
+Your release "{{ .Release.Name }}" has been deployed to namespace "{{ .Release.Namespace }}".
+
+To learn more about the release, try:
+
+  $ helm status {{ .Release.Name }}
+  $ helm get all {{ .Release.Name }}
+
+{{- if .Values.frontend.ingress.enabled }}
+Access the application:
+  {{- range $host := .Values.frontend.ingress.hosts }}
+    {{- range .paths }}
+  http{{ if $.Values.frontend.ingress.tls }}s{{ end }}://{{ $host.host }}{{ .path }}
+    {{- end }}
+  {{- end }}
+{{- else }}
+Get the application URL by running:
+  # For Minikube
+  minikube service {{ include "todo-app.frontend.fullname" . }} --url
+
+  # For cloud deployments, get the external IP
+  kubectl get svc {{ include "todo-app.frontend.fullname" . }} -n {{ .Release.Namespace }}
+{{- end }}
+
+{{- if .Values.dapr.enabled }}
+Dapr has been enabled for this deployment. Make sure your Dapr runtime is properly installed in your cluster:
+  dapr status -k
+
+To access Dapr dashboard:
+  dapr dashboard
+
+To interact with Dapr sidecars, use the Dapr CLI:
+  dapr logs <pod-name>
+  dapr list
+{{- end }}
+
+{{- if .Values.monitoring.enabled }}
+Monitoring components have been deployed:
+  - Prometheus for metrics collection
+  - Grafana for dashboard visualization
+  - Loki for log aggregation
+
+To access Grafana:
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "todo-app.fullname" . }}-grafana 3000:80
+
+Default credentials:
+  Username: admin
+  Password: prom-operator (or as configured in values)
+{{- end }}
+
+{{- if .Values.certManager.enabled }}
+Cert Manager has been configured for TLS certificates.
+SSL/TLS certificates will be automatically provisioned for ingress resources.
+{{- end }}
+
+Configuration:
+  - Backend service port: {{ .Values.backend.service.port }}
+  - Frontend service port: {{ .Values.frontend.service.port }}
+  - Kafka brokers: {{ .Values.env.KAFKA_BROKERS }}
+  - Database: {{ .Values.env.DATABASE_URL }}
+  - Redis: {{ .Values.env.REDIS_URL }}
+
+{{- if .Values.env.NEXTAUTH_SECRET }}
+⚠️  Security Warning: NEXTAUTH_SECRET is set. Ensure this is a strong, randomly generated value.
+{{- end }}
+
+For documentation and support:
+  - Chart: https://github.com/todo-app/todo-app
+  - Dapr: https://docs.dapr.io
+  - Todo App: https://todoapp.com/docs
+
+{{- if contains "aws" .Values.cloud.provider }}
+AWS-specific notes:
+  - Load balancer type: {{ .Values.service.type }}
+  - VPC configuration: As configured in your cluster
+{{- else if contains "azure" .Values.cloud.provider }}
+Azure-specific notes:
+  - AKS cluster integration: As configured in your cluster
+  - Azure Key Vault integration: Enabled if configured
+{{- else if contains "gcp" .Values.cloud.provider }}
+GCP-specific notes:
+  - GKE cluster integration: As configured in your cluster
+  - Cloud Secret Manager: Integrated if configured
+{{- else }}
+Cloud provider: Local/Minikube
+{{- end }}
+
+Please note that this deployment may take a few minutes to become fully operational.
+Check the status of pods with: kubectl get pods -n {{ .Release.Namespace }}

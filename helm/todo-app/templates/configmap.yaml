@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "todo-app.fullname" . }}-config
+  labels:
+    {{- include "todo-app.labels" . | nindent 4 }}
+data:
+  NEXT_PUBLIC_BASE_URL: {{ .Values.config.frontend.NEXT_PUBLIC_BASE_URL | quote }}
+  NEXT_PUBLIC_SITE_URL: {{ .Values.config.frontend.NEXT_PUBLIC_SITE_URL | quote }}
+  FRONTEND_URL: {{ .Values.config.backend.FRONTEND_URL | quote }}
+  BACKEND_URL: {{ .Values.config.backend.BACKEND_URL | quote }}

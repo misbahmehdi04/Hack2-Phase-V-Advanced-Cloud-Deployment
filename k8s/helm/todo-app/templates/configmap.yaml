@@ -1,0 +1,54 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "todo-app.fullname" . }}-config
+  labels:
+    {{- include "todo-app.labels" . | nindent 4 }}
+data:
+  # Application configuration
+  NODE_ENV: {{ .Values.env.NODE_ENV | quote }}
+  NEXT_PUBLIC_API_URL: {{ .Values.env.NEXT_PUBLIC_API_URL | quote }}
+  NEXTAUTH_URL: {{ .Values.env.NEXTAUTH_URL | quote }}
+
+  # Database configuration
+  DATABASE_HOST: {{ .Values.env.DATABASE_HOST | default (printf "%s-postgresql" (include "todo-app.fullname" .)) | quote }}
+  DATABASE_PORT: {{ .Values.env.DATABASE_PORT | default "5432" | quote }}
+  DATABASE_NAME: {{ .Values.env.DATABASE_NAME | default "todo_app" | quote }}
+
+  # Kafka/Redpanda configuration
+  KAFKA_BROKERS: {{ .Values.env.KAFKA_BROKERS | default (printf "%s-kafka:9092" (include "todo-app.fullname" .)) | quote }}
+  KAFKA_GROUP_ID: {{ .Values.env.KAFKA_GROUP_ID | default "todo-app-group" | quote }}
+
+  # Redis configuration
+  REDIS_URL: {{ .Values.env.REDIS_URL | default (printf "redis://%s-redis-master:6379" (include "todo-app.fullname" .)) | quote }}
+
+  # Dapr configuration
+  DAPR_HTTP_PORT: {{ .Values.env.DAPR_HTTP_PORT | default "3500" | quote }}
+  DAPR_GRPC_PORT: {{ .Values.env.DAPR_GRPC_PORT | default "50001" | quote }}
+
+  # Service-specific configurations
+  BACKEND_PORT: {{ .Values.backend.service.port | default "8000" | quote }}
+  FRONTEND_PORT: {{ .Values.frontend.service.port | default "3000" | quote }}
+
+  # Feature flags
+  ENABLE_RECURRING_TASKS: {{ .Values.env.ENABLE_RECURRING_TASKS | default "true" | quote }}
+  ENABLE_NOTIFICATIONS: {{ .Values.env.ENABLE_NOTIFICATIONS | default "true" | quote }}
+  ENABLE_DUE_DATES: {{ .Values.env.ENABLE_DUE_DATES | default "true" | quote }}
+  ENABLE_PRIORITIES: {{ .Values.env.ENABLE_PRIORITIES | default "true" | quote }}
+  ENABLE_TAGS: {{ .Values.env.ENABLE_TAGS | default "true" | quote }}
+
+  # Timezone defaults
+  TZ: {{ .Values.env.TZ | default "UTC" | quote }}
+
+  # Logging configuration
+  LOG_LEVEL: {{ .Values.env.LOG_LEVEL | default "info" | quote }}
+  LOG_FORMAT: {{ .Values.env.LOG_FORMAT | default "json" | quote }}
+
+  # Monitoring configuration
+  ENABLE_METRICS: {{ .Values.env.ENABLE_METRICS | default "true" | quote }}
+  PROMETHEUS_PUSHGATEWAY_URL: {{ .Values.env.PROMETHEUS_PUSHGATEWAY_URL | default "" | quote }}
+
+  # Additional configuration from values
+  {{- range $key, $value := .Values.config }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}

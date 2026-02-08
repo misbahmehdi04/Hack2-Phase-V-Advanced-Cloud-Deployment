@@ -1,0 +1,330 @@
+name: Deploy to Minikube
+
+on:
+  push:
+    branches: [ develop, "feature/**" ]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        default: 'minikube'
+      force_deploy:
+        description: 'Force deployment even if tests fail'
+        required: false
+        default: false
+        type: boolean
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+  KUBE_NAMESPACE: todo-app
+  DAPR_VERSION: "1.11.0"
+  HELM_VERSION: "3.13.0"
+
+jobs:
+  deploy-to-minikube:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Set up QEMU
+      uses: docker/setup-qemu-action@v3
+
+    - name: Login to GitHub Container Registry
+      uses: docker/login-action@v3
+      with:
+        registry: ${{ env.REGISTRY }}
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Start Minikube
+      uses: medyagh/setup-minikube@latest
+      with:
+        minikube-version: 'latest'
+        kubernetes-version: 'v1.28.3'
+        driver: docker
+        cpus: 4
+        memory: 8g
+        addons: 'default-storageclass,storage-provisioner,ingress,dashboard'
+
+    - name: Install Dapr
+      run: |
+        # Install Dapr CLI
+        wget -q https://raw.githubusercontent.com/dapr/cli/master/install/install.sh -O - | /bin/bash
+
+        # Install Dapr on Kubernetes
+        dapr init -k --runtime-version ${{ env.DAPR_VERSION }}
+
+        # Wait for Dapr to be ready
+        kubectl wait --for=condition=ready pod -l app=dapr-operator --timeout=300s -n dapr-system
+
+    - name: Install Helm
+      run: |
+        curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+        helm version
+
+    - name: Build and push backend image
+      run: |
+        # Extract branch name for image tagging
+        BRANCH=$(echo ${GITHUB_REF#refs/heads/} | sed 's/\//_/g')
+        TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/todo-backend:${{ github.sha }}"
+
+        # Build and push the backend image
+        docker build -t $TAG -f backend/Dockerfile .
+        docker push $TAG
+
+        # Set image tag as output for later steps
+        echo "BACKEND_IMAGE=$TAG" >> $GITHUB_ENV
+
+    - name: Build and push frontend image
+      run: |
+        # Extract branch name for image tagging
+        BRANCH=$(echo ${GITHUB_REF#refs/heads/} | sed 's/\//_/g')
+        TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/todo-frontend:${{ github.sha }}"
+
+        # Build and push the frontend image
+        docker build -t $TAG -f frontend/Dockerfile .
+        docker push $TAG
+
+        # Set image tag as output for later steps
+        echo "FRONTEND_IMAGE=$TAG" >> $GITHUB_ENV
+
+    - name: Update Helm chart values for deployment
+      run: |
+        # Create a temporary values file for this deployment
+        cat << EOF > minikube-values.yaml
+        global:
+          imageRegistry: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+
+        backend:
+          image:
+            repository: todo-backend
+            tag: ${{ github.sha }}
+            pullPolicy: Always
+
+        frontend:
+          image:
+            repository: todo-frontend
+            tag: ${{ github.sha }}
+            pullPolicy: Always
+
+        dapr:
+          enabled: true
+          globalConfig: dapr-config
+          appProtocol: http
+          appPort: 80
+          logLevel: info
+          appLogLevel: info
+          enableApiLogging: false
+
+        kafka:
+          enabled: true
+          auth:
+            enabled: false
+          replicaCount: 1
+          zookeeper:
+            enabled: true
+            replicaCount: 1
+          resources:
+            requests:
+              memory: 512Mi
+              cpu: 250m
+            limits:
+              memory: 1Gi
+              cpu: 500m
+
+        postgresql:
+          enabled: true
+          auth:
+            postgresPassword: "postgres"
+            database: "todo_app"
+          architecture: standalone
+          primary:
+            persistence:
+              enabled: true
+              size: 8Gi
+          resources:
+            requests:
+              memory: 256Mi
+              cpu: 250m
+            limits:
+              memory: 512Mi
+              cpu: 500m
+
+        redis:
+          enabled: true
+          architecture: standalone
+          auth:
+            enabled: false
+          master:
+            persistence:
+              enabled: true
+              size: 8Gi
+          resources:
+            requests:
+              memory: 128Mi
+              cpu: 100m
+            limits:
+              memory: 256Mi
+              cpu: 200m
+
+        notificationService:
+          enabled: true
+          replicaCount: 1
+          image:
+            repository: todo-notification-service
+            tag: ${{ github.sha }}
+            pullPolicy: Always
+          resources:
+            requests:
+              memory: 128Mi
+              cpu: 100m
+            limits:
+              memory: 256Mi
+              cpu: 200m
+
+        recurringTaskService:
+          enabled: true
+          replicaCount: 1
+          image:
+            repository: todo-recurring-task-service
+            tag: ${{ github.sha }}
+            pullPolicy: Always
+          resources:
+            requests:
+              memory: 128Mi
+              cpu: 100m
+            limits:
+              memory: 256Mi
+              cpu: 200m
+
+        eventProcessorService:
+          enabled: true
+          replicaCount: 1
+          image:
+            repository: todo-event-processor-service
+            tag: ${{ github.sha }}
+            pullPolicy: Always
+          resources:
+            requests:
+              memory: 128Mi
+              cpu: 100m
+            limits:
+              memory: 256Mi
+              cpu: 200m
+
+        monitoring:
+          enabled: true
+          prometheus:
+            enabled: true
+          grafana:
+            enabled: true
+          loki:
+            enabled: true
+
+        env:
+          NODE_ENV: production
+          DATABASE_URL: "postgresql://postgres:postgres@todo-app-postgresql:5432/todo_app"
+          REDIS_URL: "redis://todo-app-redis-master:6379"
+          KAFKA_BROKERS: "todo-app-kafka:9092"
+          NEXT_PUBLIC_API_URL: "http://todo-app-backend:8000/api"
+          NEXTAUTH_SECRET: ${{ secrets.NEXTAUTH_SECRET || 'fallback-secret' }}
+          NEXTAUTH_URL: "http://todo-app-frontend:3000"
+
+        persistence:
+          enabled: true
+          storageClass: ""
+          accessMode: ReadWriteOnce
+          size: 10Gi
+
+        certManager:
+          enabled: false
+
+        serviceMesh:
+          istio:
+            enabled: false
+        EOF
+
+    - name: Create namespace
+      run: |
+        kubectl create namespace ${{ env.KUBE_NAMESPACE }} --dry-run=client -o yaml | kubectl apply -f -
+        kubectl config set-context --current --namespace=${{ env.KUBE_NAMESPACE }}
+
+    - name: Deploy using Helm
+      run: |
+        # Add repositories
+        helm repo add bitnami https://charts.bitnami.com/bitnami
+        helm repo update
+
+        # Deploy the application
+        helm upgrade --install todo-app ./k8s/helm/todo-app \
+          --values minikube-values.yaml \
+          --namespace ${{ env.KUBE_NAMESPACE }} \
+          --create-namespace \
+          --wait \
+          --timeout 10m
+
+    - name: Verify deployment
+      run: |
+        # Wait for all deployments to be ready
+        kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=todo-app --timeout=300s
+        kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=todo-app-backend --timeout=300s
+        kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=todo-app-frontend --timeout=300s
+
+        # Verify Dapr sidecars are injected
+        kubectl get pods -l app.kubernetes.io/name=todo-app-backend -o jsonpath='{.items[*].metadata.annotations.dapr\.io/enabled}'
+        kubectl get pods -l app.kubernetes.io/name=todo-app-frontend -o jsonpath='{.items[*].metadata.annotations.dapr\.io/enabled}'
+
+    - name: Run deployment validation tests
+      run: |
+        # Get the backend service external IP/URL
+        export BACKEND_URL=$(minikube service todo-app-backend --url -n ${{ env.KUBE_NAMESPACE }})
+        echo "Backend URL: $BACKEND_URL"
+
+        # Wait for the service to be available
+        timeout 120 bash -c 'until curl -f $BACKEND_URL/health; do sleep 5; done'
+
+        # Run basic API tests
+        curl -f $BACKEND_URL/api/health
+        curl -f $BACKEND_URL/api/ready
+
+    - name: Get deployment status
+      if: always()
+      run: |
+        echo "=== Deployment Status ==="
+        kubectl get pods -n ${{ env.KUBE_NAMESPACE }}
+        echo "=== Services ==="
+        kubectl get services -n ${{ env.KUBE_NAMESPACE }}
+        echo "=== Dapr Status ==="
+        kubectl get pods -n dapr-system
+        echo "=== Helm Status ==="
+        helm status todo-app -n ${{ env.KUBE_NAMESPACE }}
+
+    - name: Set deployment output
+      if: success()
+      run: |
+        echo "DEPLOYMENT_SUCCESS=true" >> $GITHUB_ENV
+        echo "DEPLOYMENT_URL=http://todo-app-frontend.${{ env.KUBE_NAMESPACE }}.svc.cluster.local" >> $GITHUB_ENV
+
+  notify-success:
+    needs: deploy-to-minikube
+    runs-on: ubuntu-latest
+    if: ${{ needs.deploy-to-minikube.outputs.DEPLOYMENT_SUCCESS == 'true' }}
+    steps:
+      - name: Notify deployment success
+        run: echo "Deployment to Minikube completed successfully!"
+
+  notify-failure:
+    needs: deploy-to-minikube
+    runs-on: ubuntu-latest
+    if: ${{ failure() }}
+    steps:
+      - name: Notify deployment failure
+        run: echo "Deployment to Minikube failed!"
